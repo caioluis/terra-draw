@@ -80,6 +80,10 @@ export class TerraDrawTestAdapter extends TerraDrawBaseAdapter {
 		// pass
 	}
 
+	public onMapViewChange(_callback: () => void): () => void {
+		return () => {};
+	}
+
 	public register(callbacks: TerraDrawExtend.TerraDrawCallbacks): void {
 		this._currentModeCallbacks = callbacks;
 	}

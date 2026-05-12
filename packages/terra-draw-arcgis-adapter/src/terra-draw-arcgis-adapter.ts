@@ -396,4 +396,16 @@ export class TerraDrawArcGISMapsSDKAdapter extends TerraDrawExtend.TerraDrawBase
 		}
 		return color;
 	}
+
+	/**
+	 * Subscribes to map view changes (pan, zoom) so that label positions can be recomputed.
+	 * @param callback - Function to call when the view changes
+	 * @returns An unsubscribe function
+	 */
+	public onMapViewChange(callback: () => void): () => void {
+		const handle = this._mapView.watch("extent", callback);
+		return () => {
+			handle.remove();
+		};
+	}
 }

@@ -475,4 +475,16 @@ export abstract class TerraDrawBaseAdapter implements TerraDrawAdapter {
 		changes: TerraDrawChanges,
 		styling: TerraDrawStylingFunction,
 	): void;
+
+	/**
+	 * Subscribe to map view changes (pan, zoom, rotate). The callback will be invoked
+	 * any time the map projection changes so that label positions can be recomputed.
+	 * Override this in concrete adapters to enable live label-position updates on pan/zoom.
+	 * The default no-op means labels are recomputed on store changes only.
+	 * @param callback - Function to call when the view changes
+	 * @returns An unsubscribe function that removes the listener when called
+	 */
+	public onMapViewChange(_callback: () => void): () => void {
+		return () => {};
+	}
 }

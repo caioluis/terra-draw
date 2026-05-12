@@ -629,4 +629,16 @@ export class TerraDrawMapboxGLAdapter extends TerraDrawExtend.TerraDrawBaseAdapt
 			this._currentModeCallbacks.onReady();
 		}
 	}
+
+	/**
+	 * Subscribes to map view changes (pan, zoom) so that label positions can be recomputed.
+	 * @param callback - Function to call when the view changes
+	 * @returns An unsubscribe function
+	 */
+	public onMapViewChange(callback: () => void): () => void {
+		this._map.on("move", callback);
+		return () => {
+			this._map.off("move", callback);
+		};
+	}
 }

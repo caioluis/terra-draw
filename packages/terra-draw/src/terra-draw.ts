@@ -20,6 +20,8 @@ import {
 	TerraDrawOnChangeContext,
 	Projection,
 	TerraDrawHandledEvents,
+	LabelPosition,
+	LabelAnchor,
 } from "./common";
 import {
 	ModeTypes,
@@ -70,6 +72,7 @@ import { limitPrecision } from "./geometry/limit-decimal-precision";
 import { isValidJSONValue } from "./store/valid-json";
 import { haversineDistanceKilometers } from "./geometry/measure/haversine-distance";
 import { TerraDrawMarkerMode } from "./modes/marker/marker.mode";
+import { resolveLabelAnchor } from "./util/label-anchor";
 import {
 	TerraDrawUndoRedoKeyboardShortcuts,
 	type TerraDrawUndoRedoKeyboardShortcutsInterface,
@@ -106,6 +109,7 @@ type ChangeListener = (
 type SelectListener = (id: FeatureId) => void;
 type DeselectListener = (id: FeatureId) => void;
 type HistoryChangeListener = (event: HistoryEvent) => void;
+type LabelPositionListener = (labels: LabelPosition[]) => void;
 
 interface TerraDrawEventListeners {
 	ready: () => void;
@@ -114,6 +118,7 @@ interface TerraDrawEventListeners {
 	select: SelectListener;
 	deselect: DeselectListener;
 	history: HistoryChangeListener;
+	"label-positions": LabelPositionListener;
 }
 
 type GetFeatureOptions = {
@@ -144,8 +149,11 @@ class TerraDraw {
 		select: SelectListener[];
 		deselect: DeselectListener[];
 		history: HistoryChangeListener[];
+		"label-positions": LabelPositionListener[];
 	};
 	private _instanceSelectModes: string[];
+	private _unsubscribeMapView: (() => void) | undefined;
+	private _pendingLabelCancel: (() => void) | undefined;
 	private sessionUndoRedoEnabled = false;
 	private keyboardShortcutsMatcher?: TerraDrawUndoRedoKeyboardShortcutsInterface;
 	private drawingUndoRedo?: TerraDrawModeUndoRedoInterface;
@@ -222,6 +230,7 @@ class TerraDraw {
 			finish: [],
 			ready: [],
 			history: [],
+			"label-positions": [],
 		};
 		this._store = new GeoJSONStore<
 			TerraDrawOnChangeContext | undefined,
@@ -277,6 +286,8 @@ class TerraDraw {
 			});
 
 			this.emitDrawingPushIfHistoryChangedFromLastSnapshot();
+
+			this._scheduleLabelRecompute();
 
 			const { changed, unchanged } = getChanged(ids);
 
@@ -511,6 +522,80 @@ class TerraDraw {
 
 	private emitHistoryChangeAfterFinish() {
 		this.undoRedoCoordinator?.emitPushAfterFinish();
+	}
+
+	private _scheduleLabelRecompute() {
+		if (this._eventListeners["label-positions"].length === 0) {
+			return;
+		}
+
+		if (this._pendingLabelCancel) {
+			this._pendingLabelCancel();
+			this._pendingLabelCancel = undefined;
+		}
+
+		if (typeof requestAnimationFrame !== "undefined") {
+			const id = requestAnimationFrame(() => {
+				this._pendingLabelCancel = undefined;
+				this._recomputeLabels();
+			});
+			this._pendingLabelCancel = () => cancelAnimationFrame(id);
+		} else {
+			const id = setTimeout(() => {
+				this._pendingLabelCancel = undefined;
+				this._recomputeLabels();
+			}, 0);
+			this._pendingLabelCancel = () => clearTimeout(id);
+		}
+	}
+
+	private _recomputeLabels() {
+		if (this._eventListeners["label-positions"].length === 0) {
+			return;
+		}
+
+		const labels: LabelPosition[] = [];
+
+		this._store.copyAll().forEach((feature) => {
+			const mode = feature.properties.mode as string;
+			// Always use the feature's own drawing mode for label determination.
+			// getModeStyles() substitutes the select mode's styleFeature for selected
+			// features, which never sets `label`, so selected features would be silently
+			// dropped from every label-positions emission (including pan/zoom recomputes).
+			const drawingMode = this._modes[mode];
+			if (!drawingMode) {
+				return;
+			}
+
+			const style = drawingMode.styleFeature(feature);
+			if (!style.label) {
+				return;
+			}
+
+			const resolved = resolveLabelAnchor(
+				feature,
+				style.label as LabelAnchor | true,
+			);
+			if (!resolved) {
+				return;
+			}
+			const { lng, lat, anchor } = resolved;
+			const { x, y } = this._adapter.project(lng, lat);
+			labels.push({
+				id: feature.id as FeatureId,
+				feature,
+				mode,
+				lng,
+				lat,
+				x,
+				y,
+				anchor,
+			});
+		});
+
+		this._eventListeners["label-positions"].forEach((listener) => {
+			listener(labels);
+		});
 	}
 
 	private getModeStyles() {
@@ -1470,6 +1555,14 @@ class TerraDraw {
 				this._store.clear({ origin: "api" });
 			},
 		});
+
+		// Subscribe to map view changes so label positions are recomputed on pan/zoom
+		this._unsubscribeMapView = this._adapter.onMapViewChange(() => {
+			this._scheduleLabelRecompute();
+		});
+
+		// Emit initial label positions for any pre-loaded features
+		this._scheduleLabelRecompute();
 	}
 
 	/**
@@ -1526,6 +1619,19 @@ class TerraDraw {
 		}
 
 		this._enabled = false;
+
+		// Cancel any pending label recompute
+		if (this._pendingLabelCancel) {
+			this._pendingLabelCancel();
+			this._pendingLabelCancel = undefined;
+		}
+
+		// Unsubscribe from map view changes
+		if (this._unsubscribeMapView) {
+			this._unsubscribeMapView();
+			this._unsubscribeMapView = undefined;
+		}
+
 		this._adapter.unregister();
 	}
 
@@ -1573,6 +1679,10 @@ export {
 	type IdStrategy,
 	type TerraDrawEvents,
 	type TerraDrawEventListeners,
+
+	// Label positions
+	type LabelPosition,
+	type LabelAnchor,
 
 	// Modes
 	TerraDrawSelectMode,

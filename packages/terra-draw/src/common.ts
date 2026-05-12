@@ -6,6 +6,25 @@ import {
 	FeatureId,
 } from "./store/store";
 
+export type LabelAnchor =
+	| "feature"
+	| "centroid"
+	| "midpoint"
+	| "first-vertex"
+	| "last-vertex"
+	| { lng: number; lat: number };
+
+export interface LabelPosition {
+	id: FeatureId;
+	feature: GeoJSONStoreFeatures;
+	mode: string;
+	lng: number;
+	lat: number;
+	x: number;
+	y: number;
+	anchor: LabelAnchor;
+}
+
 export type HexColor = `#${string}`;
 
 export type HexColorStyling =
@@ -39,6 +58,8 @@ export interface TerraDrawAdapterStyling {
 	markerUrl?: string;
 	markerHeight?: number;
 	markerWidth?: number;
+	/** label - opt a feature into label-position publishing. true uses the default anchor for the geometry type, or pass a specific LabelAnchor */
+	label?: boolean | LabelAnchor;
 }
 
 export type CartesianPoint = { x: number; y: number };
@@ -230,6 +251,7 @@ export interface TerraDrawAdapter {
 	render(changes: TerraDrawChanges, styling: TerraDrawStylingFunction): void;
 	clear(): void;
 	getCoordinatePrecision(): number;
+	onMapViewChange(callback: () => void): () => void;
 }
 
 const MARKER_URL_BASE =

@@ -415,4 +415,17 @@ export class TerraDrawLeafletAdapter extends TerraDrawExtend.TerraDrawBaseAdapte
 		// TODO: It seems this shouldn't be necessary as extends BaseAdapter which as this method
 		return super.unregister();
 	}
+
+	/**
+	 * Subscribes to map view changes (pan, zoom) so that label positions can be recomputed.
+	 * @param callback - Function to call when the view changes
+	 * @returns An unsubscribe function
+	 */
+	public onMapViewChange(callback: () => void): () => void {
+		const handler = () => callback();
+		this._map.on("move", handler);
+		return () => {
+			this._map.off("move", handler);
+		};
+	}
 }

@@ -501,4 +501,16 @@ export class TerraDrawOpenLayersAdapter extends TerraDrawExtend.TerraDrawBaseAda
 
 		return super.unregister();
 	}
+
+	/**
+	 * Subscribes to map view changes (pan, zoom) so that label positions can be recomputed.
+	 * @param callback - Function to call when the view changes
+	 * @returns An unsubscribe function
+	 */
+	public onMapViewChange(callback: () => void): () => void {
+		this._map.on("moveend", callback);
+		return () => {
+			this._map.un("moveend", callback);
+		};
+	}
 }

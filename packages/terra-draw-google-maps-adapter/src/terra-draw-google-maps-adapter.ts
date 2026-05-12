@@ -1,15 +1,14 @@
+import { GeoJsonObject } from "geojson";
 /**
  * @module terra-draw-google-maps-adapter
  */
 import {
-	TerraDrawChanges,
-	SetCursor,
-	TerraDrawStylingFunction,
-	TerraDrawExtend,
 	GeoJSONStoreFeatures,
+	SetCursor,
+	TerraDrawChanges,
+	TerraDrawExtend,
+	TerraDrawStylingFunction,
 } from "terra-draw";
-
-import { GeoJsonObject } from "geojson";
 
 export class TerraDrawGoogleMapsAdapter extends TerraDrawExtend.TerraDrawBaseAdapter {
 	constructor(
@@ -802,5 +801,39 @@ export class TerraDrawGoogleMapsAdapter extends TerraDrawExtend.TerraDrawBaseAda
 	public getCoordinatePrecision(): number {
 		// TODO: It seems this shouldn't be necessary as extends BaseAdapter which as this method
 		return super.getCoordinatePrecision();
+	}
+
+	/**
+	 * Subscribes to map view changes (pan, zoom) so that label positions can be recomputed.
+	 * @param callback - Function to call when the view changes
+	 * @returns An unsubscribe function
+	 */
+	public onMapViewChange(callback: () => void): () => void {
+		const boundsListener = this._map.addListener("bounds_changed", callback);
+
+		// The `idle` event fires when the map becomes idle after panning/zooming.
+		// We use a setTimeout delay so that this callback fires AFTER any
+		// rAF-debounced recompute triggered by `bounds_changed` has already executed.
+		// Without this delay, the core's _scheduleLabelRecompute (which cancels
+		// pending rAFs) can cause the idle recompute to be swallowed by a
+		// bounds_changed rAF that fires with stale mid-animation projection.
+		let idleTimeout: ReturnType<typeof setTimeout> | undefined;
+		const idleListener = this._map.addListener("idle", () => {
+			if (idleTimeout !== undefined) {
+				clearTimeout(idleTimeout);
+			}
+			idleTimeout = setTimeout(() => {
+				idleTimeout = undefined;
+				callback();
+			}, 50);
+		});
+
+		return () => {
+			boundsListener.remove();
+			idleListener.remove();
+			if (idleTimeout !== undefined) {
+				clearTimeout(idleTimeout);
+			}
+		};
 	}
 }
